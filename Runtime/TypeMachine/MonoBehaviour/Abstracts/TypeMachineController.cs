@@ -3,83 +3,77 @@ using UnityEngine;
 
 namespace HFSM
 {
-	[DefaultExecutionOrder(-9999)]
-	public abstract class TypeMachineController<T> : MonoBehaviour, IHoldTypeMachine where T : class
+[DefaultExecutionOrder(-9999)]
+public abstract class TypeMachineController<T> : MonoBehaviour, IHoldTypeMachine where T : class
+{
+#region Fields
+
+	[Header("TypeMachineController")] [SerializeField]
+	protected T startState;
+
+	public TypeMachine TypeMachine { get; private set; }
+
+	protected bool hasStarted;
+
+#endregion
+
+#region State
+
+	public virtual Type State
 	{
+		get => TypeMachine.State;
 
-		#region Fields
-
-		[Header("TypeMachineController")]
-
-		[SerializeField]
-		protected T startState;
-
-		public TypeMachine TypeMachine { get; private set; }
-
-		protected bool hasStarted;
-
-		#endregion
-
-		#region State
-
-		public virtual Type State
-		{
-			get => TypeMachine.State;
-
-			set => TypeMachine.State = value;
-		}
-
-		#endregion
-
-		#region Init
-
-		protected virtual void Awake()
-		{
-			CreateTypeMachine();
-		}
-
-		protected virtual void Start()
-		{
-			hasStarted = true;
-			ToStartState();
-		}
-
-		protected virtual void CreateTypeMachine()
-		{
-			TypeMachine = new TypeMachine(startState.GetType());
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-			TypeMachine.useDebug = useDebug;
-#endif
-		}
-
-		protected virtual void OnEnable()
-		{
-			ToStartState();
-		}
-
-		protected virtual void ToStartState()
-		{
-			if (!hasStarted)
-			{
-				return;
-			}
-
-			TypeMachine.OnEnter();
-		}
-
-		#endregion
-
-		#region Debug
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-
-		[Header("Debug")]
-		[SerializeField]
-		protected bool useDebug;
-
-#endif
-
-		#endregion
-
+		set => TypeMachine.State = value;
 	}
+
+#endregion
+
+#region Init
+
+	protected virtual void Awake()
+	{
+		CreateTypeMachine();
+	}
+
+	protected virtual void Start()
+	{
+		hasStarted = true;
+		ToStartState();
+	}
+
+	protected virtual void CreateTypeMachine()
+	{
+		TypeMachine = new(startState.GetType());
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+		TypeMachine.useDebug = useDebug;
+#endif
+	}
+
+	protected virtual void OnEnable()
+	{
+		ToStartState();
+	}
+
+	protected virtual void ToStartState()
+	{
+		if (!hasStarted)
+		{
+			return;
+		}
+
+		TypeMachine.OnEnter();
+	}
+
+#endregion
+
+#region Debug
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+
+	[Header("Debug")] [SerializeField] protected bool useDebug;
+
+#endif
+
+#endregion
+}
 }

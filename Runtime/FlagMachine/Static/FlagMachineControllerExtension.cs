@@ -4,8 +4,7 @@ using UnityEngine;
 
 public static class FlagMachineControllerExtension
 {
-
-	#region Has Flags
+#region Has Flags
 
 	public static bool HasFlag<T>(this IHoldFlagMachine<T> hold, T state)
 	{
@@ -22,18 +21,18 @@ public static class FlagMachineControllerExtension
 		return hold.FlagMachine.HasFlags(state);
 	}
 
-	#endregion
+#endregion
 
-	#region Get Flags
+#region Get Flags
 
 	public static List<T> GetFlags<T>(this IHoldFlagMachine<T> hold)
 	{
 		return hold.FlagMachine.GetFlags();
 	}
 
-	#endregion
+#endregion
 
-	#region Set Flag
+#region Set Flag
 
 	public static bool SetFlag<T>(this IHoldFlagMachine<T> hold, T flag)
 	{
@@ -45,9 +44,9 @@ public static class FlagMachineControllerExtension
 		hold.FlagMachine.SetFlags(flags);
 	}
 
-	#endregion
+#endregion
 
-	#region Remove Flags
+#region Remove Flags
 
 	public static bool UnsetFlag<T>(this IHoldFlagMachine<T> hold, T value)
 	{
@@ -59,9 +58,9 @@ public static class FlagMachineControllerExtension
 		hold.FlagMachine.UnsetAllFlags();
 	}
 
-	#endregion
+#endregion
 
-	#region Replace Flags
+#region Replace Flags
 
 	public static void ReplaceFlags<T>(this IHoldFlagMachine<T> hold, params T[] flags)
 	{
@@ -73,24 +72,24 @@ public static class FlagMachineControllerExtension
 		hold.FlagMachine.ReplaceFlags(flags);
 	}
 
-	#endregion
+#endregion
 
-	#region Add Flag
+#region Add Flag
 
-	public static void AddFlag<T>(this IHoldFlagMachine<T> hold, T state, Action<T> enterAction = default, Action<T> exitAction = default, Action updateAction = default)
+	public static void AddFlag<T>(this IHoldFlagMachine<T> hold, T state, Action<T> enterAction = default,
+		Action<T> exitAction = default, Action updateAction = default)
 	{
 		hold.FlagMachine.AddFlag(state, enterAction, exitAction, updateAction);
 	}
 
-	#endregion
+#endregion
 
-	#region Remove Flag
+#region Remove Flag
 
 	public static void RemoveFlag<T>(this IHoldFlagMachine<T> hold, T state)
 	{
 		hold.FlagMachine.RemoveFlag(state);
 	}
 
-	#endregion
-
+#endregion
 }

@@ -4,83 +4,76 @@ using UnityEngine;
 
 namespace HFSM
 {
-	[DefaultExecutionOrder(-9999)]
-	public class MonoTypeMachine : TypeMachineController<MonoBehaviour>
+[DefaultExecutionOrder(-9999)]
+public class MonoTypeMachine : TypeMachineController<MonoBehaviour>
+{
+#region Fields
+
+	[Header("MonoTypeMachine")] [SerializeField]
+	protected List<MonoBehaviour> states;
+
+	[Header("Prefabs")] [SerializeField] private Transform _transformParentForPrefabs;
+
+	[SerializeField] protected List<MonoBehaviour> statesPrefab;
+
+#endregion
+
+#region CreateTypeMachine
+
+	protected override void CreateTypeMachine()
 	{
+		base.CreateTypeMachine();
 
-		#region Fields
-
-		[Header("MonoTypeMachine")]
-
-		[SerializeField]
-		protected List<MonoBehaviour> states;
-
-		[Header("Prefabs")]
-		[SerializeField]
-		private Transform _transformParentForPrefabs;
-
-		[SerializeField]
-		protected List<MonoBehaviour> statesPrefab;
-
-		#endregion
-
-		#region CreateTypeMachine
-
-		protected override void CreateTypeMachine()
+		foreach (var state in states)
 		{
-			base.CreateTypeMachine();
-
-			foreach (var state in states)
+			if (state != null)
 			{
-				if (state != null)
-				{
-					state.gameObject.SetActive(false);
+				state.gameObject.SetActive(false);
 
-					TypeMachine.AddState(
-						state, new State<Type>(
+				TypeMachine.AddState(
+					state, new State<Type>(
 						onEnter: P => state.gameObject.SetActive(true),
 						onExit: P => state.gameObject.SetActive(false)
 					));
-				}
-			}
-
-			foreach (var stateId in statesPrefab)
-			{
-				if (stateId == null)
-				{
-					continue;
-				}
-
-				var prefab = stateId;
-				MonoBehaviour instance = null;
-
-				TypeMachine.AddState(stateId,
-					onEnter: _ =>
-					{
-						if (instance != null)
-						{
-							instance.gameObject.SetActive(true);
-						}
-						else if (prefab != null)
-						{
-							instance = Instantiate(prefab, _transformParentForPrefabs);
-						}
-					},
-					onExit: _ =>
-					{
-						if (instance == null)
-						{
-							return;
-						}
-
-						Destroy(instance.gameObject);
-					}
-				);
-				;
 			}
 		}
 
-		#endregion
+		foreach (var stateId in statesPrefab)
+		{
+			if (stateId == null)
+			{
+				continue;
+			}
 
+			var prefab = stateId;
+			MonoBehaviour instance = null;
+
+			TypeMachine.AddState(stateId,
+				onEnter: _ =>
+				{
+					if (instance != null)
+					{
+						instance.gameObject.SetActive(true);
+					}
+					else if (prefab != null)
+					{
+						instance = Instantiate(prefab, _transformParentForPrefabs);
+					}
+				},
+				onExit: _ =>
+				{
+					if (instance == null)
+					{
+						return;
+					}
+
+					Destroy(instance.gameObject);
+				}
+			);
+			;
+		}
 	}
+
+#endregion
+}
 }

@@ -5,24 +5,18 @@ using UnityEngine;
 [DefaultExecutionOrder(-9999)]
 public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 {
+#region Fields
 
-	#region Fields
-
-	[Header("MonoFlypeMachine")]
-
-	[SerializeField]
+	[Header("MonoFlypeMachine")] [SerializeField]
 	protected List<MonoBehaviour> flags;
 
-	[Header("Prefabs")]
-	[SerializeField]
-	private Transform _transformParentForPrefabs;
+	[Header("Prefabs")] [SerializeField] private Transform _transformParentForPrefabs;
 
-	[SerializeField]
-	protected List<MonoBehaviour> flagPrefab;
+	[SerializeField] protected List<MonoBehaviour> flagPrefab;
 
-	#endregion
+#endregion
 
-	#region CreateTypeMachine
+#region CreateTypeMachine
 
 	protected override void CreateFlypeMachine()
 	{
@@ -89,19 +83,15 @@ public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 		}
 	}
 
-	#endregion
+#endregion
 
-	#region DebugLog
+#region DebugLog
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 
-	[Header("Debug")]
-	[SerializeField]
-	private bool _autoSetActiveFlags;
-	[SerializeField]
-	private bool _startFlagActiveValueToSet = true;
-	[SerializeField]
-	private bool _flagActiveValueToSet;
+	[Header("Debug")] [SerializeField] private bool _autoSetActiveFlags;
+	[SerializeField] private bool _startFlagActiveValueToSet = true;
+	[SerializeField] private bool _flagActiveValueToSet;
 
 	protected virtual void OnValidate()
 	{
@@ -128,6 +118,5 @@ public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 
 #endif
 
-	#endregion DebugLog
-
+#endregion DebugLog
 }

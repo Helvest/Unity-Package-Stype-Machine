@@ -3,8 +3,7 @@ using System.Collections.Generic;
 
 public static class FlypeMachineControllerExtension
 {
-
-	#region Has Flag
+#region Has Flag
 
 	public static bool HasFlag<t>(this IHoldFlypeMachine hold)
 	{
@@ -16,9 +15,9 @@ public static class FlypeMachineControllerExtension
 		return hold.FlypeMachine.HasFlag(instance);
 	}
 
-	#endregion
+#endregion
 
-	#region Set Flag
+#region Set Flag
 
 	public static void SetFlag<t>(this IHoldFlypeMachine hold)
 	{
@@ -35,9 +34,9 @@ public static class FlypeMachineControllerExtension
 		hold.FlypeMachine.SetFlags(instances);
 	}
 
-	#endregion
+#endregion
 
-	#region Unset Flags
+#region Unset Flags
 
 	public static void UnsetFlag<t>(this IHoldFlypeMachine hold)
 	{
@@ -54,9 +53,9 @@ public static class FlypeMachineControllerExtension
 		hold.FlypeMachine.UnsetFlags(instances);
 	}
 
-	#endregion
+#endregion
 
-	#region Replace Flags
+#region Replace Flags
 
 	public static void ReplaceFlags<t>(this IHoldFlypeMachine hold, params t[] instances)
 	{
@@ -68,28 +67,31 @@ public static class FlypeMachineControllerExtension
 		hold.FlypeMachine.ReplaceFlags(instances);
 	}
 
-	#endregion
+#endregion
 
-	#region Add Flag
+#region Add Flag
 
-	public static void AddFlag<T>(this IHoldFlypeMachine hold, Action<Type> enterAction = default, Action<Type> exitAction = default, Action updateAction = default)
+	public static void AddFlag<T>(this IHoldFlypeMachine hold, Action<Type> enterAction = default,
+		Action<Type> exitAction = default, Action updateAction = default)
 	{
 		hold.FlypeMachine.AddFlag<T>(enterAction, exitAction, updateAction);
 	}
 
-	public static void AddFlag<T>(this IHoldFlypeMachine hold, T state, Action<Type> enterAction = default, Action<Type> exitAction = default, Action updateAction = default)
+	public static void AddFlag<T>(this IHoldFlypeMachine hold, T state, Action<Type> enterAction = default,
+		Action<Type> exitAction = default, Action updateAction = default)
 	{
 		hold.FlypeMachine.AddFlag(state, enterAction, exitAction, updateAction);
 	}
 
-	public static void AddFlag(this IHoldFlypeMachine hold, Type state, Action<Type> enterAction = default, Action<Type> exitAction = default, Action updateAction = default)
+	public static void AddFlag(this IHoldFlypeMachine hold, Type state, Action<Type> enterAction = default,
+		Action<Type> exitAction = default, Action updateAction = default)
 	{
 		hold.FlypeMachine.AddFlag(state, enterAction, exitAction, updateAction);
 	}
 
-	#endregion
+#endregion
 
-	#region Remove Flag
+#region Remove Flag
 
 	public static void RemoveFlag<T>(this IHoldFlypeMachine hold)
 	{
@@ -101,6 +103,5 @@ public static class FlypeMachineControllerExtension
 		hold.FlypeMachine.RemoveFlag(state);
 	}
 
-	#endregion
-
+#endregion
 }

@@ -3,50 +3,48 @@ using HFSM;
 
 public static class StateMachineControllerExtension
 {
-
-	#region IsState
+#region IsState
 
 	public static bool IsState<T>(this IHoldStateMachine<T> hold, T state)
 	{
 		return hold.StateMachine.IsState(state);
 	}
 
-	#endregion
+#endregion
 
-	#region GetState
+#region GetState
 
 	public static T GetState<T>(this IHoldStateMachine<T> hold)
 	{
 		return hold.StateMachine.State;
 	}
 
-	#endregion
+#endregion
 
-	#region SetState
+#region SetState
 
 	public static void SetState<T>(this IHoldStateMachine<T> hold, T state)
 	{
 		hold.StateMachine.State = state;
 	}
 
-	#endregion
+#endregion
 
-	#region AddState
+#region AddState
 
 	public static void AddState<T>(this IHoldStateMachine<T> hold, T name, StateBase<T> state = null)
 	{
 		hold.StateMachine.AddState(name, state);
 	}
 
-	#endregion
+#endregion
 
-	#region RemoveState
+#region RemoveState
 
 	public static void RemoveState<T>(this IHoldStateMachine<T> hold, T state)
 	{
 		hold.StateMachine.RemoveState(state);
 	}
 
-	#endregion
-
+#endregion
 }
