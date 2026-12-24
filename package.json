@@ -1,8 +1,10 @@
 {
   "name": "com.helvest.finitestatemachine",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "displayName": "Finite State Machine",
-  "description": "System for creating State Machines and State Patterns,\nwith options to use any types as state and even active multiples states.\n\r\n- StateMachine (For State Machine)\r\n- TypeMachine (For State Pattern)\r\n- FlagMachine (For State Machine with Flags)\r\n- FlypeMachine (For State Pattern with Flags)",
+  "unity": "6000.0",
+  "license": "MIT",
+  "description": "System for creating State Machines and State Patterns,\nwith options to use any type as a state and even to activate multiple states.\n\n- StateMachine (For State Machine)\n- TypeMachine (For State Pattern)\n- FlagMachine (For State Machine with Flags)\n- FlypeMachine (For State Pattern with Flags)",
   "keywords": [
     "Machine",
     "State",

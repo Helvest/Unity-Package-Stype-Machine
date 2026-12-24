@@ -81,7 +81,7 @@ public class StateWrapper<TStateId, TEvent>
 
 		public override bool OnExitRequest()
 		{
-			return _state.OnExitRequest();
+			return canExit && _state.OnExitRequest();
 		}
 
 #endregion

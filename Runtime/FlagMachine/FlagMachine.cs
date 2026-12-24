@@ -1,19 +1,77 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.CompilerServices;
 using UnityEngine;
+using UnityEngine.Pool;
 
 namespace HFSM
 {
 public class FlagMachine<TStateId>
 {
+#region Nested Types
+
+	/// <summary>
+	/// The slot of a flag. It is kept once created, so that toggling a flag does not allocate.
+	/// </summary>
+	private class FlagHandler
+	{
+		public readonly TStateId flag;
+
+		public bool isIncluded;
+
+		// Position in _activeHandlers, or -1
+		public int activeIndex = -1;
+
+		public bool IsActive => activeIndex >= 0;
+
+		// Id of the last ReplaceFlags call that listed this flag
+		public int replaceId;
+
+		public Action<TStateId> enterFlag;
+		public Action updateFlag;
+		public Action<TStateId> exitFlag;
+
+		public FlagHandler(TStateId flag)
+		{
+			this.flag = flag;
+		}
+
+		/// <summary>
+		/// A flag removed while active keeps its callbacks until it is unset
+		/// </summary>
+		public void ReleaseIfUnused()
+		{
+			if (!isIncluded && !IsActive)
+			{
+				enterFlag = null;
+				updateFlag = null;
+				exitFlag = null;
+			}
+		}
+	}
+
+#endregion
+
 #region Fields
 
 	public bool acceptFlagsNotIncluded;
 
 	public bool canReenterSameFlag;
 
-	private readonly Dictionary<TStateId, FlagEventHandler> _flags = new();
+	private readonly Dictionary<TStateId, FlagHandler> _handlers = new();
+	private List<FlagHandler> _activeHandlers = new();
+
+	// Same order as _activeHandlers
+	private readonly List<TStateId> _activeFlags = new();
+
+	// The list being iterated by UpdateFlags. If it is _activeHandlers, it is copied before any change.
+	private List<FlagHandler> _iteratedHandlers;
+
+	private int _replaceId;
+
+#if UNITY_EDITOR || DEBUG
+	public bool useDebug = false;
+#endif
 
 #endregion
 
@@ -23,14 +81,6 @@ public class FlagMachine<TStateId>
 	{
 		this.acceptFlagsNotIncluded = acceptFlagsNotIncluded;
 		this.canReenterSameFlag = canReenterSameFlag;
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-		if (useDebug)
-		{
-			Debug.Log("Constructor - acceptFlagsNotIncluded: " + acceptFlagsNotIncluded + " - canReenterSameFlag: " +
-			          canReenterSameFlag);
-		}
-#endif
 	}
 
 #endregion
@@ -39,14 +89,14 @@ public class FlagMachine<TStateId>
 
 	public bool HasFlag(TStateId flag)
 	{
-		return _flags.ContainsKey(flag);
+		return flag != null && _handlers.TryGetValue(flag, out var handler) && handler.IsActive;
 	}
 
 	public bool HasFlags(params TStateId[] flags)
 	{
 		foreach (var flag in flags)
 		{
-			if (!_flags.ContainsKey(flag))
+			if (!HasFlag(flag))
 			{
 				return false;
 			}
@@ -59,7 +109,7 @@ public class FlagMachine<TStateId>
 	{
 		foreach (var flag in flags)
 		{
-			if (!_flags.ContainsKey(flag))
+			if (!HasFlag(flag))
 			{
 				return false;
 			}
@@ -72,9 +122,27 @@ public class FlagMachine<TStateId>
 
 #region Get Flags
 
+	/// <returns>A new list of the active flags</returns>
 	public List<TStateId> GetFlags()
 	{
-		return _flags.Keys.ToList();
+		int count = _activeFlags.Count;
+		var flags = new List<TStateId>(count);
+
+		// Faster than a bulk copy for the few flags a machine usually has
+		for (int i = 0; i < count; i++)
+		{
+			flags.Add(_activeFlags[i]);
+		}
+
+		return flags;
+	}
+
+	/// <summary>
+	/// Adds the active flags to an existing list, without allocating a new one
+	/// </summary>
+	public void GetFlags(List<TStateId> results)
+	{
+		results.AddRange(_activeFlags);
 	}
 
 #endregion
@@ -88,37 +156,52 @@ public class FlagMachine<TStateId>
 			return false;
 		}
 
-		bool containsKey = _flags.ContainsKey(value);
+		if (!_handlers.TryGetValue(value, out var handler) && acceptFlagsNotIncluded)
+		{
+			handler = CreateHandler(value);
+		}
 
-		if (!canReenterSameFlag && containsKey)
+		return SetFlag(value, handler);
+	}
+
+	/// <param name="value">The flag</param>
+	/// <param name="handler">The handler of the flag, null if it has none</param>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool SetFlag(TStateId value, FlagHandler handler)
+	{
+		bool isActive = handler != null && handler.IsActive;
+
+		if (isActive && !canReenterSameFlag)
 		{
 			return true;
 		}
 
-		bool valueFound = _flagEventHandlerDict.TryGetValue(value, out var newStateEventHandler);
-
-		if (!acceptFlagsNotIncluded && !valueFound)
+		if (!acceptFlagsNotIncluded && (handler == null || !handler.isIncluded))
 		{
-			Debug.LogWarning("Set Flag - Value [" + value + "] not apcepted");
+			Debug.LogWarning("Set Flag - Value [" + value + "] not accepted");
 			return false;
 		}
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
 			Debug.Log("Set Flag " + value);
 		}
 #endif
 
-		if (!containsKey)
+		if (!isActive)
 		{
-			_flags.Add(value, newStateEventHandler);
+			if (_iteratedHandlers == _activeHandlers)
+			{
+				CopyIteratedHandlers();
+			}
+
+			handler.activeIndex = _activeHandlers.Count;
+			_activeHandlers.Add(handler);
+			_activeFlags.Add(value);
 		}
 
-		if (valueFound)
-		{
-			newStateEventHandler.enterFlag?.Invoke(value);
-		}
+		handler.enterFlag?.Invoke(value);
 
 		return true;
 	}
@@ -137,21 +220,46 @@ public class FlagMachine<TStateId>
 
 	public bool UnsetFlag(TStateId value)
 	{
-		if (!_flags.TryGetValue(value, out var stateEventHandler))
+		return _handlers.TryGetValue(value, out var handler) && UnsetFlag(handler);
+	}
+
+	private bool UnsetFlag(FlagHandler handler)
+	{
+		if (!handler.IsActive)
 		{
 			return false;
 		}
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
-			Debug.Log("Remove Flag " + value);
+			Debug.Log("Unset Flag " + handler.flag);
 		}
 #endif
 
-		_flags.Remove(value);
+		if (_iteratedHandlers == _activeHandlers)
+		{
+			CopyIteratedHandlers();
+		}
 
-		stateEventHandler?.exitFlag?.Invoke(value);
+		int index = handler.activeIndex;
+		int lastIndex = _activeHandlers.Count - 1;
+
+		// The last active flag takes the free place, to avoid shifting the lists
+		if (index != lastIndex)
+		{
+			var last = _activeHandlers[lastIndex];
+			_activeHandlers[index] = last;
+			_activeFlags[index] = last.flag;
+			last.activeIndex = index;
+		}
+
+		_activeHandlers.RemoveAt(lastIndex);
+		_activeFlags.RemoveAt(lastIndex);
+		handler.activeIndex = -1;
+
+		handler.exitFlag?.Invoke(handler.flag);
+		handler.ReleaseIfUnused();
 
 		return true;
 	}
@@ -174,35 +282,81 @@ public class FlagMachine<TStateId>
 
 	public void UnsetAllFlags()
 	{
-		var flags = _flags.Keys.ToList();
-
-		foreach (var item in flags)
+		if (_activeHandlers.Count == 0)
 		{
-			UnsetFlag(item);
+			return;
 		}
+
+		var handlers = ListPool<FlagHandler>.Get();
+		handlers.AddRange(_activeHandlers);
+
+		int count = handlers.Count;
+
+		for (int i = 0; i < count; i++)
+		{
+			UnsetFlag(handlers[i]);
+		}
+
+		ListPool<FlagHandler>.Release(handlers);
 	}
 
 #endregion
 
 #region Replace Flags
 
+	/// <summary>
+	/// Unsets the active flags that are not in <c>flags</c>, then sets the missing ones.
+	/// Flags that stay active are not entered again.
+	/// </summary>
 	public void ReplaceFlags(IEnumerable<TStateId> flags)
 	{
-		var oldFlags = _flags.Keys.ToList();
-
-		foreach (var oldFlag in oldFlags)
+		using (ListPool<FlagHandler>.Get(out var handlers))
 		{
-			if (!flags.Contains(oldFlag))
+			_replaceId++;
+
+			foreach (var flag in flags)
 			{
-				UnsetFlag(oldFlag);
+				if (flag == null)
+				{
+					continue;
+				}
+
+				if (!_handlers.TryGetValue(flag, out var handler))
+				{
+					handler = CreateHandler(flag);
+				}
+
+				handler.replaceId = _replaceId;
+
+				if (!handler.IsActive)
+				{
+					handlers.Add(handler);
+				}
 			}
-		}
 
-		foreach (var newFlag in flags)
-		{
-			if (!oldFlags.Contains(newFlag))
+			// The handlers to set come first, then the ones to unset.
+			// All are listed before any callback runs, as callbacks can change the flags.
+			int newCount = handlers.Count;
+
+			for (int i = 0; i < _activeHandlers.Count; i++)
 			{
-				SetFlag(newFlag);
+				if (_activeHandlers[i].replaceId != _replaceId)
+				{
+					handlers.Add(_activeHandlers[i]);
+				}
+			}
+
+			for (int i = newCount; i < handlers.Count; i++)
+			{
+				UnsetFlag(handlers[i]);
+			}
+
+			for (int i = 0; i < newCount; i++)
+			{
+				if (!handlers[i].IsActive)
+				{
+					SetFlag(handlers[i].flag, handlers[i]);
+				}
 			}
 		}
 	}
@@ -211,103 +365,133 @@ public class FlagMachine<TStateId>
 
 #region Add Flags
 
-	private class FlagEventHandler
+	private FlagHandler CreateHandler(TStateId flag)
 	{
-		public Action<TStateId> enterFlag;
-
-		public Action updateFlag;
-
-		public Action<TStateId> exitFlag;
+		var handler = new FlagHandler(flag);
+		_handlers.Add(flag, handler);
+		return handler;
 	}
-
-	private readonly Dictionary<TStateId, FlagEventHandler> _flagEventHandlerDict = new();
 
 	public void AddFlag(TStateId flag, Action<TStateId> enterAction = default, Action<TStateId> exitAction = default,
 		Action updateAction = default)
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
 			Debug.Log("Add Flag: " + flag
-			                       + "\nEnter: " +
-			                       (enterAction != null
-				                       ? $"{enterAction.Method.ReflectedType}.{enterAction.Method.Name}()"
-				                       : "null")
-			                       + "\nExit: " +
-			                       (exitAction != null
-				                       ? $"{exitAction.Method.ReflectedType}.{exitAction.Method.Name}()"
-				                       : "null")
-			                       + "\nUpdate: " +
-			                       (updateAction != null
-				                       ? $"{updateAction.Method.ReflectedType}.{updateAction.Method.Name}()"
-				                       : "null")
-			);
+			                       + "\nEnter: " + GetActionName(enterAction)
+			                       + "\nExit: " + GetActionName(exitAction)
+			                       + "\nUpdate: " + GetActionName(updateAction));
 		}
 #endif
 
-		if (!_flagEventHandlerDict.TryGetValue(flag, out var stateEventHandler))
+		if (!_handlers.TryGetValue(flag, out var handler))
 		{
-			stateEventHandler = new();
-			_flagEventHandlerDict.Add(flag, stateEventHandler);
+			handler = CreateHandler(flag);
 		}
 
-		stateEventHandler.enterFlag = enterAction;
-		stateEventHandler.exitFlag = exitAction;
-		stateEventHandler.updateFlag = updateAction;
+		handler.isIncluded = true;
+		handler.enterFlag = enterAction;
+		handler.exitFlag = exitAction;
+		handler.updateFlag = updateAction;
 	}
+
+#if UNITY_EDITOR || DEBUG
+	private static string GetActionName(Delegate action)
+	{
+		return action != null ? $"{action.Method.ReflectedType}.{action.Method.Name}()" : "null";
+	}
+#endif
 
 #endregion
 
 #region Remove Flags
 
-	public bool RemoveFlag(TStateId state)
+	/// <summary>
+	/// Removes a flag from the accepted ones. If it is active, it stays so until it is unset.
+	/// </summary>
+	public bool RemoveFlag(TStateId flag)
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
-			Debug.Log("Remove Flag: " + state);
+			Debug.Log("Remove Flag: " + flag);
 		}
 #endif
 
-		return _flagEventHandlerDict.Remove(state);
+		if (!_handlers.TryGetValue(flag, out var handler) || !handler.isIncluded)
+		{
+			return false;
+		}
+
+		handler.isIncluded = false;
+		handler.ReleaseIfUnused();
+		return true;
 	}
 
-	public void RemoveAllFlag(TStateId state)
+	/// <summary>
+	/// Unsets, then removes all the flags
+	/// </summary>
+	public void RemoveAllFlags()
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
-			Debug.Log("Remove Flag: " + state);
+			Debug.Log("Remove All Flags");
 		}
 #endif
 
 		UnsetAllFlags();
 
-		_flagEventHandlerDict.Clear();
+		foreach (var handler in _handlers.Values)
+		{
+			handler.isIncluded = false;
+			handler.ReleaseIfUnused();
+		}
 	}
 
 #endregion
 
 #region Update Flags
 
+	/// <summary>
+	/// Runs the update callback of the active flags.
+	/// A flag set by one of these callbacks is updated from the next call.
+	/// </summary>
 	public void UpdateFlags()
 	{
-		foreach (var stateEventHandler in _flags.Values)
+		var handlers = _activeHandlers;
+		var previous = _iteratedHandlers;
+		_iteratedHandlers = handlers;
+
+		// This list cannot change during the loop
+		int count = handlers.Count;
+
+		for (int i = 0; i < count; i++)
 		{
-			if (stateEventHandler != null)
+			var handler = handlers[i];
+
+			if (handler.IsActive)
 			{
-				stateEventHandler?.updateFlag?.Invoke();
+				handler.updateFlag?.Invoke();
 			}
+		}
+
+		// Not in a finally: if a callback throws, the only effect is one extra copy later
+		_iteratedHandlers = previous;
+
+		// A callback changed the flags: this list was replaced by a copy
+		if (handlers != _activeHandlers && handlers != previous)
+		{
+			ListPool<FlagHandler>.Release(handlers);
 		}
 	}
 
-#endregion
-
-#region Debug
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-	public bool useDebug = false;
-#endif
+	private void CopyIteratedHandlers()
+	{
+		_activeHandlers = ListPool<FlagHandler>.Get();
+		_activeHandlers.AddRange(_iteratedHandlers);
+	}
 
 #endregion
 }

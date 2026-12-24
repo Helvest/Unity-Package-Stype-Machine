@@ -41,7 +41,7 @@ public class ActionState<TStateId, TEvent> : StateBase<TStateId>, IActionable<TE
 	}
 
 	/// <summary>
-	/// Adds an action that can be called with OnAction(). Actions are like the builtin events
+	/// Adds an action that can be called with OnAction(). Actions are like the built-in events
 	/// OnEnter / OnLogic / ... but are defined by the user.
 	/// </summary>
 	/// <param name="trigger">Name of the action</param>
@@ -57,7 +57,7 @@ public class ActionState<TStateId, TEvent> : StateBase<TStateId>, IActionable<TE
 	/// <summary>
 	/// Adds an action that can be called with OnAction<T>(). This overload allows you to
 	/// run a function that takes one data parameter.
-	/// Actions are like the builtin events OnEnter / OnLogic / ... but are defined by the user.
+	/// Actions are like the built-in events OnEnter / OnLogic / ... but are defined by the user.
 	/// </summary>
 	/// <param name="trigger">Name of the action</param>
 	/// <param name="action">Function that should be called when the action is run</param>

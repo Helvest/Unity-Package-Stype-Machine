@@ -7,16 +7,20 @@ public abstract class StateMachineController<TStateId> : MonoBehaviour, IHoldSta
 {
 #region Fields
 
-	[Header("StateMachineController")] [SerializeField]
-	protected bool apceptValuesNotIncluded;
+	[Header("StateMachineController")]
+	[SerializeField, Tooltip("Accept states that were never added to the machine. The start state is always accepted.")]
+	protected bool acceptValuesNotIncluded = true;
 
-	[SerializeField] protected bool canReenterSameState;
+	[SerializeField, Tooltip("Changing to the active state exits it, then enters it again.")]
+	protected bool canReenterSameState = true;
 
-	[SerializeField] protected TStateId startState;
+	[SerializeField, Tooltip("State entered according to the start mode.")]
+	protected TStateId startState;
+
+	[SerializeField, Tooltip("When the start state is entered. Awake: once, other objects may not be initialized yet. OnEnable: each time the component is enabled. Start: once.")]
+	protected StartMode startMode = StartMode.Start;
 
 	public StateMachine<TStateId> StateMachine { get; private set; }
-
-	protected bool hasStarted;
 
 #endregion
 
@@ -26,44 +30,61 @@ public abstract class StateMachineController<TStateId> : MonoBehaviour, IHoldSta
 	{
 		CreateStateMachine();
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		StateMachine.useDebug = useDebug;
 #endif
+
+		if (startMode == StartMode.Awake)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void Start()
 	{
-		hasStarted = true;
-		ToStartState();
+		if (startMode == StartMode.Start)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void CreateStateMachine()
 	{
-		StateMachine = new();
+		StateMachine = new()
+		{
+			acceptStatesNotIncluded = acceptValuesNotIncluded,
+			canReenterSameState = canReenterSameState
+		};
 	}
 
 	protected virtual void OnEnable()
 	{
-		ToStartState();
+		if (startMode == StartMode.OnEnable)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void ToStartState()
 	{
-		if (!hasStarted || startState == null)
+		if (startState == null)
 		{
 			return;
 		}
 
-		this.SetState(startState);
+		StateMachine.SetStartState(startState);
+		StateMachine.OnEnter();
 	}
 
 #endregion
 
 #region Debug
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 
-	[Header("Debug")] [SerializeField] protected bool useDebug;
+	[Header("Debug")]
+	[SerializeField, Tooltip("Logs what the machine does. Only in the Editor and debug builds.")]
+	protected bool useDebug;
 
 #endif
 

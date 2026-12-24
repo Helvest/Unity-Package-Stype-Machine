@@ -8,12 +8,15 @@ public abstract class FlypeMachineController<T> : MonoBehaviour, IHoldFlypeMachi
 {
 #region Fields
 
-	[Header("FlypeMachineController")] [SerializeField]
-	protected bool apceptFlagsNotIncluded;
+	[Header("FlypeMachineController")]
+	[SerializeField, Tooltip("Accept flags that were never added to the machine. Otherwise they are refused with a warning.")]
+	protected bool acceptFlagsNotIncluded;
 
-	[SerializeField] protected bool canReenterSameFlag;
+	[SerializeField, Tooltip("Setting a flag that is already active calls its enter action again.")]
+	protected bool canReenterSameFlag;
 
-	[SerializeField] protected List<T> startFlags;
+	[SerializeField, Tooltip("Flags set each time the component is enabled. All flags are unset when it is disabled.")]
+	protected List<T> startFlags;
 
 	public FlypeMachine FlypeMachine { get; private set; }
 
@@ -30,8 +33,8 @@ public abstract class FlypeMachineController<T> : MonoBehaviour, IHoldFlypeMachi
 
 	protected virtual void CreateFlypeMachine()
 	{
-		FlypeMachine = new(apceptFlagsNotIncluded, canReenterSameFlag);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+		FlypeMachine = new(acceptFlagsNotIncluded, canReenterSameFlag);
+#if UNITY_EDITOR || DEBUG
 		FlypeMachine.useDebug = _useDebugLog;
 #endif
 	}
@@ -63,9 +66,11 @@ public abstract class FlypeMachineController<T> : MonoBehaviour, IHoldFlypeMachi
 
 #region Debug
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 
-	[Header("Debug")] [SerializeField] protected bool _useDebugLog;
+	[Header("Debug")]
+	[SerializeField, Tooltip("Logs what the machine does. Only in the Editor and debug builds.")]
+	protected bool _useDebugLog;
 
 	public bool UseDebugLog
 	{

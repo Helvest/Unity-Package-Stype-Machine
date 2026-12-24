@@ -25,10 +25,6 @@ public class HybridStateMachine<TOwnId, TStateId, TEvent> : StateMachine<TOwnId,
 	/// if this state machine is the active state</param>
 	/// <param name="onExit">A function that is called after running the sub-state's OnExit method
 	/// when this state machine is left</param>
-	/// <param name="needsExitTime">(Only for hierarchical states):
-	/// 	Determins whether the state machine as a state of a parent state machine is allowed to instantly
-	/// 	exit on a transition (false), or if it should wait until the active state is ready for a
-	/// 	state change (true).</param>
 	public HybridStateMachine(
 		Action<HybridStateMachine<TOwnId, TStateId, TEvent>> onEnter = null,
 		Action<HybridStateMachine<TOwnId, TStateId, TEvent>> onLogic = null,

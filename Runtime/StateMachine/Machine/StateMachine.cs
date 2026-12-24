@@ -1,9 +1,9 @@
-using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 /**
- * Hierarchichal finite state machine for Unity
+ * Hierarchical finite state machine for Unity
  * by Helvest
  */
 
@@ -19,38 +19,106 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	IStateMachine<TStateId>,
 	IActionable<TEvent>
 {
-#region StateBundle
+#region Nested Types
 
 	/// <summary>
-	/// A bundle of a state together with the outgoing transitions and trigger transitions.
-	/// It's useful, as you only need to do one Dictionary lookup for these three items.
-	/// => Much better performance
+	/// A transition with its target already resolved, so that following it needs no Dictionary lookup
 	/// </summary>
-	private class StateBundle
+	private readonly struct Link
 	{
-		// By default, these fields are all null and only get a value when you need them
-		// => Lazy evaluation => Memory efficient, when you only need a subset of features
-		public StateBase<TStateId> state;
-		public List<TransitionBase<TStateId>> transitions;
-		public Dictionary<TEvent, List<TransitionBase<TStateId>>> triggerToTransitions;
+		public readonly TransitionBase<TStateId> transition;
+		public readonly StateBundle target;
 
-		public void AddTransition(TransitionBase<TStateId> t)
+		public Link(TransitionBase<TStateId> transition, StateBundle target)
 		{
-			transitions ??= new();
-			transitions.Add(t);
+			this.transition = transition;
+			this.target = target;
+		}
+	}
+
+	/// <summary>
+	/// The transitions leaving one state, or any state. Collections stay null until they are needed.
+	/// Arrays are sized exactly: they only grow during setup, and are read at every step.
+	/// </summary>
+	private class TransitionSet
+	{
+		public Link[] polled;
+		public Dictionary<TEvent, Link[]> triggered;
+
+		// The links of every trigger, to notify them without enumerating the Dictionary
+		private Link[] _allTriggered;
+
+		public void Add(Link link)
+		{
+			link.transition.Init();
+			Append(ref polled, link);
 		}
 
-		public void AddTriggerTransition(TEvent trigger, TransitionBase<TStateId> transition)
+		public void Add(TEvent trigger, Link link)
 		{
-			triggerToTransitions ??= new();
+			link.transition.Init();
+			Append(ref _allTriggered, link);
 
-			if (!triggerToTransitions.TryGetValue(trigger, out var transitionsOfTrigger))
+			triggered ??= new();
+			triggered.TryGetValue(trigger, out var links);
+			Append(ref links, link);
+			triggered[trigger] = links;
+		}
+
+		private static void Append(ref Link[] links, Link link)
+		{
+			int count = links != null ? links.Length : 0;
+			var newLinks = new Link[count + 1];
+
+			for (int i = 0; i < count; i++)
 			{
-				transitionsOfTrigger = new();
-				triggerToTransitions.Add(trigger, transitionsOfTrigger);
+				newLinks[i] = links[i];
 			}
 
-			transitionsOfTrigger.Add(transition);
+			newLinks[count] = link;
+			links = newLinks;
+		}
+
+		public void EnterTransitions()
+		{
+			Enter(polled);
+			Enter(_allTriggered);
+		}
+
+		private static void Enter(Link[] links)
+		{
+			if (links == null)
+			{
+				return;
+			}
+
+			for (int i = 0; i < links.Length; i++)
+			{
+				links[i].transition.OnEnter();
+			}
+		}
+
+		public void Clear()
+		{
+			polled = null;
+			triggered = null;
+			_allTriggered = null;
+		}
+	}
+
+	/// <summary>
+	/// The slot of a state, with its outgoing transitions. It lives as long as the machine because
+	/// links point to it: <c>state</c> is null while the state is not added.
+	/// </summary>
+	private class StateBundle : TransitionSet
+	{
+		public readonly TStateId name;
+		public StateBase<TStateId> state;
+		public bool refusalLogged;
+
+		public StateBundle(TStateId name)
+		{
+			this.name = name;
 		}
 	}
 
@@ -58,127 +126,61 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 
 #region Fields
 
-	// A cached empty list of transitions (For improved readability, less GC)
-	private static readonly List<TransitionBase<TStateId>> _noTransitions = new(0);
-	private static readonly Dictionary<TEvent, List<TransitionBase<TStateId>>> _noTriggerTransitions = new(0);
+	private readonly Dictionary<TStateId, StateBundle> _bundles = new();
+	private readonly TransitionSet _fromAny = new();
 
-	private (TStateId state, bool hasState) _startState = (default, false);
-	private (TStateId state, bool isPending) _pendingState = (default, false);
-
-	// Central storage of states
-	private readonly Dictionary<TStateId, StateBundle> _nameToStateBundle = new();
-	private List<TransitionBase<TStateId>> _activeTransitions = _noTransitions;
-	private Dictionary<TEvent, List<TransitionBase<TStateId>>> _activeTriggerTransitions = _noTriggerTransitions;
-
-	private readonly List<TransitionBase<TStateId>> _transitionsFromAny = new();
-	private readonly Dictionary<TEvent, List<TransitionBase<TStateId>>> _triggerTransitionsFromAny = new();
+	private StateBundle _startBundle;
+	private StateBundle _activeBundle;
+	private StateBundle _pendingBundle;
 
 	public StateBase<TStateId> ActiveState { get; private set; }
+
+	/// <summary>
+	/// If true, changing to a state that was never added creates an empty one.
+	/// If false, the change is refused with a warning. The start state is always accepted.
+	/// </summary>
+	public bool acceptStatesNotIncluded = true;
+
+	/// <summary>
+	/// If true, changing to the active state exits it, then enters it again.
+	/// If false, the change is ignored.
+	/// </summary>
+	public bool canReenterSameState = true;
+
+#if UNITY_EDITOR || DEBUG
+	public bool useDebug = false;
+#endif
 
 #endregion
 
 #region Init
 
-	/// <summary>
-	/// Initialises a new instance of the StateMachine class
-	/// </summary>
-	public StateMachine() : base()
-	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-		if (useDebug)
-		{
-			Debug.Log("Constructor - StateMachine");
-		}
-#endif
-	}
+	public StateMachine() {}
 
-	public StateMachine(TStateId startState) : base()
+	public StateMachine(TStateId startState)
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-		if (useDebug)
-		{
-			Debug.Log("Constructor - StateMachine");
-		}
-#endif
 		SetStartState(startState);
 	}
 
 #endregion
 
-#region Exit
-
-	/// <summary>
-	/// Notifies the state machine that the state can cleanly exit,
-	/// and if a state change is pending, it will execute it.
-	/// </summary>
-	public void StateCanExit()
-	{
-		if (_pendingState.isPending)
-		{
-			var state = _pendingState.state;
-			_pendingState = (default, false);
-			State = state;
-		}
-
-		//fsm?.StateCanExit();
-	}
-
-	/*public override bool OnExitRequest()
-	{
-		if (!ActiveState.canExit)
-		{
-			return ActiveState.OnExitRequest();
-		}
-
-		return true;
-	}*/
-
-#endregion
-
 #region Get Set State
 
+	/// <summary>
+	/// Checks if the given state is the active one. Always false while the machine is not running.
+	/// </summary>
 	public bool IsState(TStateId state)
 	{
-		return EqualityComparer<TStateId>.Default.Equals(state, State);
+		return _activeBundle != null && EqualityComparer<TStateId>.Default.Equals(state, _activeBundle.name);
 	}
 
 	/// <summary>
-	/// Instantly changes to the target state
+	/// The active state. Setting it changes the state instantly.
 	/// </summary>
-	/// <param name="value">The name / identifier of the active state</param>
 	public TStateId State
 	{
-		get { return ActiveState != null ? ActiveState.name : default; }
-
-		set
-		{
-			ActiveState?.OnExit();
-
-			if (!_nameToStateBundle.TryGetValue(value, out var bundle) || bundle.state == null)
-			{
-				AddState(value);
-				_nameToStateBundle.TryGetValue(value, out bundle);
-			}
-
-			_activeTransitions = bundle.transitions ?? _noTransitions;
-			_activeTriggerTransitions = bundle.triggerToTransitions ?? _noTriggerTransitions;
-
-			ActiveState = bundle.state;
-			ActiveState.OnEnter();
-
-			for (int i = 0; i < _activeTransitions.Count; i++)
-			{
-				_activeTransitions[i].OnEnter();
-			}
-
-			foreach (var transitions in _activeTriggerTransitions.Values)
-			{
-				for (int i = 0; i < transitions.Count; i++)
-				{
-					transitions[i].OnEnter();
-				}
-			}
-		}
+		get => _activeBundle != null ? _activeBundle.name : default;
+		set => RequestStateChange(value, true);
 	}
 
 #endregion
@@ -186,38 +188,135 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 #region StateChange
 
 	/// <summary>
-	/// Checks if a transition can take place, and if this is the case, transition to the
-	/// "to" state and return true. Otherwise it returns false.
+	/// Requests a state change. If the active state cannot exit yet, the change stays pending until
+	/// <c>StateCanExit</c> is called or another change happens.
 	/// </summary>
-	/// <param name="transition"></param>
-	/// <returns></returns>
-	private bool TryTransition(TransitionBase<TStateId> transition)
+	/// <param name="name">The name / identifier of the target state</param>
+	/// <param name="forceInstantly">If true, does not ask the active state if it can exit</param>
+	public void RequestStateChange(TStateId name, bool forceInstantly = false)
 	{
-		if (!transition.ShouldTransition())
+		_bundles.TryGetValue(name, out var target);
+
+		if (!IsAccepted(target))
+		{
+			LogRefusal(name);
+			return;
+		}
+
+		TryChangeState(target ?? GetOrCreateBundle(name), forceInstantly);
+	}
+
+	/// <summary>
+	/// Notifies the state machine that the active state can now exit:
+	/// if a state change is pending, it is executed.
+	/// </summary>
+	public void StateCanExit()
+	{
+		if (_pendingBundle != null)
+		{
+			ChangeState(_pendingBundle);
+		}
+	}
+
+	private bool IsAccepted(StateBundle target)
+	{
+		return acceptStatesNotIncluded || (target != null && (target.state != null || target == _startBundle));
+	}
+
+	private static void LogRefusal(TStateId name)
+	{
+		Debug.LogWarning("Set State - Value [" + name + "] not accepted");
+	}
+
+	/// <returns>False if the change is ignored, true if it is done or pending</returns>
+	private bool TryChangeState(StateBundle target, bool forceInstantly)
+	{
+		if (target == _activeBundle && !canReenterSameState)
 		{
 			return false;
 		}
 
-		RequestStateChange(transition.to, transition.forceInstantly);
+		if (forceInstantly || ActiveState == null || ActiveState.OnExitRequest())
+		{
+			ChangeState(target);
+		}
+		else
+		{
+			_pendingBundle = target;
+		}
 
 		return true;
 	}
 
-	/// <summary>
-	/// Requests a state change, respecting the <c>needsExitTime</c> property of the active state
-	/// </summary>
-	/// <param name="name">The name / identifier of the target state</param>
-	/// <param name="forceInstantly">Overrides the needsExitTime of the active state if true,
-	/// therefore forcing an immediate state change</param>
-	public void RequestStateChange(TStateId name, bool forceInstantly = false)
+	private void ChangeState(StateBundle target)
 	{
-		if (ActiveState.canExit || forceInstantly || ActiveState.OnExitRequest())
+		_pendingBundle = null;
+
+		ActiveState?.OnExit();
+
+		if (target.state == null)
 		{
-			State = name;
-			return;
+			AddState(target.name);
 		}
 
-		_pendingState = (name, true);
+		_activeBundle = target;
+		ActiveState = target.state;
+		ActiveState.OnEnter();
+
+		// The state may have changed again during OnEnter
+		if (_activeBundle == target)
+		{
+			target.EnterTransitions();
+		}
+	}
+
+	/// <summary>
+	/// Follows the first link whose transition can take place
+	/// </summary>
+	/// <param name="links">The links to check, can be null</param>
+	/// <param name="skipActiveState">Ignores the links leading to the active state</param>
+	/// <returns>True if a state change is done or pending</returns>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool TryLinks(Link[] links, bool skipActiveState)
+	{
+		if (links == null)
+		{
+			return false;
+		}
+
+		for (int i = 0; i < links.Length; i++)
+		{
+			ref readonly var link = ref links[i];
+
+			if (skipActiveState && link.target == _activeBundle)
+			{
+				continue;
+			}
+
+			if (link.transition.ShouldTransition() && TryFollow(link))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private bool TryFollow(Link link)
+	{
+		if (IsAccepted(link.target))
+		{
+			return TryChangeState(link.target, link.transition.forceInstantly);
+		}
+
+		// Only once: a polled transition can be refused every frame
+		if (!link.target.refusalLogged)
+		{
+			link.target.refusalLogged = true;
+			LogRefusal(link.target.name);
+		}
+
+		return false;
 	}
 
 #endregion
@@ -225,132 +324,84 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 #region StateMethods
 
 	/// <summary>
-	/// Initialises the state machine and must be called before OnLogic is called.
-	/// It sets the activeState to the selected startState.
+	/// Starts the state machine by entering the start state.
+	/// It must be called before OnLogic.
 	/// </summary>
 	public override void OnEnter()
 	{
-		if (!_startState.hasState)
+		if (_startBundle == null)
 		{
 			Debug.LogError("No start state is selected");
 			return;
 		}
 
-		State = _startState.state;
-
-		for (int i = 0; i < _transitionsFromAny.Count; i++)
-		{
-			_transitionsFromAny[i].OnEnter();
-		}
-
-		foreach (var transitions in _triggerTransitionsFromAny.Values)
-		{
-			for (int i = 0; i < transitions.Count; i++)
-			{
-				transitions[i].OnEnter();
-			}
-		}
+		TryChangeState(_startBundle, true);
+		_fromAny.EnterTransitions();
 	}
 
 	/// <summary>
-	/// Runs one logic step. It does at most one transition itself and
-	/// calls the active state's logic function (after the state transition, if
-	/// one occurred).
+	/// Runs one logic step: at most one transition, then the logic of the active state.
+	/// Does nothing while the machine is not running.
 	/// </summary>
 	public override void OnLogic()
 	{
-		TransitionBase<TStateId> transition;
-
-		// Try the "global" transitions that can transition from any state
-		for (int i = 0; i < _transitionsFromAny.Count; i++)
-		{
-			transition = _transitionsFromAny[i];
-
-			// Don't transition to the "to" state, if that state is already the active state
-			if (EqualityComparer<TStateId>.Default.Equals(transition.to, ActiveState.name))
-			{
-				continue;
-			}
-
-			if (TryTransition(transition))
-			{
-				break;
-			}
-		}
-
-		// Try the "normal" transitions that transition from one specific state to another
-		for (int i = 0; i < _activeTransitions.Count; i++)
-		{
-			transition = _activeTransitions[i];
-
-			if (TryTransition(transition))
-			{
-				break;
-			}
-		}
-
-		ActiveState.OnLogic();
-	}
-
-	public override void OnExit()
-	{
-		if (ActiveState == null)
+		if (_activeBundle == null)
 		{
 			return;
 		}
 
-		ActiveState.OnExit();
+		if (!TryLinks(_fromAny.polled, true))
+		{
+			// A condition may have stopped the machine
+			TryLinks(_activeBundle?.polled, false);
+		}
 
-		// By setting the activeState to null, the state's onExit method won't be called
-		// a second time when the state machine enters again (and changes to the start state)
+		ActiveState?.OnLogic();
+	}
+
+	public override void OnExit()
+	{
+		ActiveState?.OnExit();
+
+		// Cleared so that the state is not exited again when the machine is re-entered
 		ActiveState = null;
+		_activeBundle = null;
+		_pendingBundle = null;
 	}
 
 #endregion
 
-#region Add State
+#region States
 
 	/// <summary>
-	/// Adds a new node / state to the state machine.
+	/// Adds a new state to the state machine. The first one added becomes the start state,
+	/// unless one is already defined.
 	/// </summary>
 	/// <param name="name">The name / identifier of the new state</param>
 	/// <param name="state">The new state instance, e.g. <c>State</c>, <c>CoState</c>, <c>StateMachine</c></param>
 	public void AddState(TStateId name, StateBase<TStateId> state = null)
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
 			Debug.Log("AddState - ID: " + name + " | State: " + state);
 		}
 #endif
 		state ??= new();
-
 		state.name = name;
 		state.Init();
 
-		var bundle = GetOrCreateStateBundle(name);
+		var bundle = GetOrCreateBundle(name);
 		bundle.state = state;
-
-		//If is first state, is set as Start State
-		if (_nameToStateBundle.Count == 1 && !_startState.hasState)
-		{
-			SetStartState(name);
-		}
+		_startBundle ??= bundle;
 	}
 
-	/// <summary>
-	/// Gets the StateBundle belonging to the <c>name</c> state "slot" if it exists.
-	/// Otherwise it will create a new StateBundle, that will be added to the Dictionary,
-	/// and return the newly created instance.
-	/// </summary>
-	/// <param name="name"></param>
-	/// <returns></returns>
-	private StateBundle GetOrCreateStateBundle(TStateId name)
+	private StateBundle GetOrCreateBundle(TStateId name)
 	{
-		if (!_nameToStateBundle.TryGetValue(name, out var bundle))
+		if (!_bundles.TryGetValue(name, out var bundle))
 		{
-			bundle = new();
-			_nameToStateBundle.Add(name, bundle);
+			bundle = new(name);
+			_bundles.Add(name, bundle);
 		}
 
 		return bundle;
@@ -362,61 +413,47 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// <param name="name">The name / identifier of the start state</param>
 	public void SetStartState(TStateId name)
 	{
-		_startState = (name, true);
+		_startBundle = GetOrCreateBundle(name);
 	}
 
-#endregion
-
-#region Remove State
-
+	/// <summary>
+	/// Removes a state and its outgoing transitions.
+	/// If it is active, it keeps running until the next state change.
+	/// </summary>
 	public void RemoveState(TStateId name)
 	{
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		if (useDebug)
 		{
 			Debug.Log("Remove State: " + name);
 		}
 #endif
-		_nameToStateBundle.Remove(name);
+		if (_bundles.TryGetValue(name, out var bundle))
+		{
+			bundle.state = null;
+			bundle.Clear();
+		}
 	}
-
-#endregion
-
-#region Get State
 
 	public bool TryGetState(TStateId name, out StateBase<TStateId> state)
 	{
-		if (!_nameToStateBundle.TryGetValue(name, out var bundle) || bundle.state == null)
-		{
-			state = null;
-			return false;
-		}
-
-		state = bundle.state;
-		return true;
+		state = GetState(name);
+		return state != null;
 	}
 
+	/// <returns>The state, or null if it was not added</returns>
 	public StateBase<TStateId> GetState(TStateId name)
 	{
-		if (!_nameToStateBundle.TryGetValue(name, out var bundle) || bundle.state == null)
-		{
-			return default;
-		}
-
-		return bundle.state;
+		return _bundles.TryGetValue(name, out var bundle) ? bundle.state : null;
 	}
 
 #endregion
 
-#region Transition
+#region Add Transition
 
-	/// <summary>
-	/// Initialises a transition, i.e. sets its fsm attribute, and then calls its Init method.
-	/// </summary>
-	/// <param name="transition"></param>
-	private void InitTransition(TransitionBase<TStateId> transition)
+	private Link CreateLink(TransitionBase<TStateId> transition)
 	{
-		transition.Init();
+		return new(transition, GetOrCreateBundle(transition.to));
 	}
 
 	/// <summary>
@@ -425,10 +462,7 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// <param name="transition">The transition instance</param>
 	public void AddTransition(TransitionBase<TStateId> transition)
 	{
-		InitTransition(transition);
-
-		var bundle = GetOrCreateStateBundle(transition.from);
-		bundle.AddTransition(transition);
+		GetOrCreateBundle(transition.from).Add(CreateLink(transition));
 	}
 
 	/// <summary>
@@ -438,9 +472,7 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// left empty, as it has no meaning in this context.</param>
 	public void AddTransitionFromAny(TransitionBase<TStateId> transition)
 	{
-		InitTransition(transition);
-
-		_transitionsFromAny.Add(transition);
+		_fromAny.Add(CreateLink(transition));
 	}
 
 	/// <summary>
@@ -456,14 +488,8 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	public void AddTwoWayTransition(TransitionBase<TStateId> transition)
 	{
 		AddTransition(transition);
-
-		var reverse = new ReverseTransition<TStateId>(transition, false);
-		AddTransition(reverse);
+		AddTransition(new ReverseTransition<TStateId>(transition, false));
 	}
-
-#endregion
-
-#region Add Trigger
 
 	/// <summary>
 	/// Adds a new trigger transition between two states that is only checked
@@ -473,10 +499,7 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// <param name="transition">The transition instance, e.g. Transition, TransitionAfter, ...</param>
 	public void AddTriggerTransition(TEvent trigger, TransitionBase<TStateId> transition)
 	{
-		InitTransition(transition);
-
-		var bundle = GetOrCreateStateBundle(transition.from);
-		bundle.AddTriggerTransition(trigger, transition);
+		GetOrCreateBundle(transition.from).Add(trigger, CreateLink(transition));
 	}
 
 	/// <summary>
@@ -488,83 +511,30 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// left empty, as it has no meaning in this context.</param>
 	public void AddTriggerTransitionFromAny(TEvent trigger, TransitionBase<TStateId> transition)
 	{
-		InitTransition(transition);
-
-		if (!_triggerTransitionsFromAny.TryGetValue(trigger, out var transitionsOfTrigger))
-		{
-			transitionsOfTrigger = new();
-			_triggerTransitionsFromAny.Add(trigger, transitionsOfTrigger);
-		}
-
-		transitionsOfTrigger.Add(transition);
+		_fromAny.Add(trigger, CreateLink(transition));
 	}
 
 	/// <summary>
-	/// Adds two transitions that are only checked when the specified trigger is activated:
-	/// If the condition of the transition instance is true, it transitions from the "from"
-	/// state to the "to" state. Otherwise it performs a transition in the opposite direction,
-	/// i.e. from "to" to "from".
+	/// Same as <c>AddTwoWayTransition</c>, but the transitions are only checked when the specified
+	/// trigger is activated.
 	/// </summary>
-	/// <remarks>
-	/// Internally the same transition instance will be used for both transitions
-	/// by wrapping it in a ReverseTransition.
-	/// </remarks>
+	/// <param name="trigger">The name / identifier of the trigger</param>
+	/// <param name="transition">The transition instance</param>
 	public void AddTwoWayTriggerTransition(TEvent trigger, TransitionBase<TStateId> transition)
 	{
-		InitTransition(transition);
 		AddTriggerTransition(trigger, transition);
-
-		var reverse = new ReverseTransition<TStateId>(transition, false);
-		InitTransition(reverse);
-		AddTriggerTransition(trigger, reverse);
+		AddTriggerTransition(trigger, new ReverseTransition<TStateId>(transition, false));
 	}
 
 #endregion
 
 #region Trigger
 
-	/// <summary>
-	/// Activates the specified trigger, checking all targeted trigger transitions to see whether
-	/// a transition should occur.
-	/// </summary>
-	/// <param name="trigger">The name / identifier of the trigger</param>
-	/// <returns>True when a transition occurred, otherwise false</returns>
-	private bool TryTrigger(TEvent trigger)
+	private bool TryTrigger(TransitionSet set, TEvent trigger, bool skipActiveState)
 	{
-		TransitionBase<TStateId> transition;
-
-		if (_triggerTransitionsFromAny.TryGetValue(trigger, out var triggerTransitions))
-		{
-			for (int i = 0; i < triggerTransitions.Count; i++)
-			{
-				transition = triggerTransitions[i];
-
-				if (EqualityComparer<TStateId>.Default.Equals(transition.to, ActiveState.name))
-				{
-					continue;
-				}
-
-				if (TryTransition(transition))
-				{
-					return true;
-				}
-			}
-		}
-
-		if (_activeTriggerTransitions.TryGetValue(trigger, out triggerTransitions))
-		{
-			for (int i = 0; i < triggerTransitions.Count; i++)
-			{
-				transition = triggerTransitions[i];
-
-				if (TryTransition(transition))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
+		return set?.triggered != null
+		       && set.triggered.TryGetValue(trigger, out var links)
+		       && TryLinks(links, skipActiveState);
 	}
 
 	/// <summary>
@@ -576,21 +546,22 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	{
 		// If a transition occurs, then the trigger should not be activated
 		// in the new active state, that the state machine just switched to.
-		if (TryTrigger(trigger))
+		if (!TriggerLocally(trigger))
 		{
-			return;
+			(ActiveState as ITriggerable<TEvent>)?.Trigger(trigger);
 		}
-
-		(ActiveState as ITriggerable<TEvent>)?.Trigger(trigger);
 	}
 
 	/// <summary>
 	/// Only activates the specified trigger locally in this state machine.
+	/// Does nothing while the machine is not running.
 	/// </summary>
 	/// <param name="trigger">The name / identifier of the trigger</param>
-	public void TriggerLocally(TEvent trigger)
+	/// <returns>True if a state change is done or pending</returns>
+	public bool TriggerLocally(TEvent trigger)
 	{
-		TryTrigger(trigger);
+		return _activeBundle != null
+		       && (TryTrigger(_fromAny, trigger, true) || TryTrigger(_activeBundle, trigger, false));
 	}
 
 #endregion
@@ -612,19 +583,11 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 	/// <param name="trigger">Name of the action</param>
 	/// <param name="data">Any custom data for the parameter</param>
 	/// <typeparam name="TData">Type of the data parameter.
-	/// 	Should match the data type of the action that was added via AddAction<T>(...).</typeparam>
+	/// 	Should match the data type of the action that was added via AddAction.</typeparam>
 	public void OnAction<TData>(TEvent trigger, TData data)
 	{
 		(ActiveState as IActionable<TEvent>)?.OnAction(trigger, data);
 	}
-
-#endregion
-
-#region Debug
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-	public bool useDebug = false;
-#endif
 
 #endregion
 }
@@ -636,21 +599,21 @@ public class StateMachine<TOwnId, TStateId, TEvent> :
 
 public class StateMachine<TStateId, TEvent> : StateMachine<TStateId, TStateId, TEvent>
 {
-	public StateMachine() : base() {}
+	public StateMachine() {}
 
 	public StateMachine(TStateId startState) : base(startState) {}
 }
 
 public class StateMachine<TStateId> : StateMachine<TStateId, TStateId, string>
 {
-	public StateMachine() : base() {}
+	public StateMachine() {}
 
 	public StateMachine(TStateId startState) : base(startState) {}
 }
 
 public class StateMachine : StateMachine<string, string, string>
 {
-	public StateMachine() : base() {}
+	public StateMachine() {}
 
 	public StateMachine(string startState) : base(startState) {}
 }

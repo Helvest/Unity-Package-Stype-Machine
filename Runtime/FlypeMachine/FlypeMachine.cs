@@ -1,8 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using UnityEngine.Pool;
 
 namespace HFSM
 {
+/// <summary>
+/// A FlagMachine whose flags are types. Methods taking an instance use its type,
+/// and also accept a Type directly.
+/// </summary>
 [Serializable]
 public class FlypeMachine : FlagMachine<Type>
 {
@@ -17,12 +22,12 @@ public class FlypeMachine : FlagMachine<Type>
 
 	public bool HasFlag<t>()
 	{
-		return HasFlag(typeof(t));
+		return base.HasFlag(typeof(t));
 	}
 
 	public bool HasFlag<t>(t instance)
 	{
-		return HasFlag(instance.GetType());
+		return base.HasFlag(TypeUtility.GetTypeId(instance));
 	}
 
 #endregion
@@ -36,16 +41,14 @@ public class FlypeMachine : FlagMachine<Type>
 
 	public void SetFlag<t>(t instance)
 	{
-		Type type = instance.GetType();
-		UnityEngine.Debug.Log("type: " + type);
-		base.SetFlag(type);
+		base.SetFlag(TypeUtility.GetTypeId(instance));
 	}
 
 	public void SetFlags<t>(IEnumerable<t> instances)
 	{
 		foreach (var instance in instances)
 		{
-			base.SetFlag(instance.GetType());
+			base.SetFlag(TypeUtility.GetTypeId(instance));
 		}
 	}
 
@@ -55,22 +58,20 @@ public class FlypeMachine : FlagMachine<Type>
 
 	public void UnsetFlag<t>()
 	{
-		UnsetFlag(typeof(t));
+		base.UnsetFlag(typeof(t));
 	}
 
-	public void UnsetFlags<t>(params t[] instances)
+	// Not generic: with "params t[]", a List<Foo> would be seen as a single instance
+	public void UnsetFlags(params object[] instances)
+	{
+		UnsetFlags((IEnumerable<object>)instances);
+	}
+
+	public void UnsetFlags(IEnumerable<object> instances)
 	{
 		foreach (var instance in instances)
 		{
-			UnsetFlag(instance.GetType());
-		}
-	}
-
-	public void UnsetFlags<t>(IEnumerable<t> instances)
-	{
-		foreach (var instance in instances)
-		{
-			UnsetFlag(instance.GetType());
+			base.UnsetFlag(TypeUtility.GetTypeId(instance));
 		}
 	}
 
@@ -78,28 +79,22 @@ public class FlypeMachine : FlagMachine<Type>
 
 #region Replace Flags
 
-	public void ReplaceFlags<t>(params t[] instances)
+	public void ReplaceFlags(params object[] instances)
 	{
-		var types = new List<Type>();
-
-		foreach (var instance in instances)
-		{
-			types.Add(instance.GetType());
-		}
-
-		ReplaceFlags(types);
+		ReplaceFlags((IEnumerable<object>)instances);
 	}
 
-	public void ReplaceFlags<t>(IEnumerable<t> instances)
+	public void ReplaceFlags(IEnumerable<object> instances)
 	{
-		var types = new List<Type>();
-
-		foreach (var instance in instances)
+		using (ListPool<Type>.Get(out var types))
 		{
-			types.Add(instance.GetType());
-		}
+			foreach (var instance in instances)
+			{
+				types.Add(TypeUtility.GetTypeId(instance));
+			}
 
-		ReplaceFlags(types);
+			base.ReplaceFlags(types);
+		}
 	}
 
 #endregion
@@ -112,10 +107,10 @@ public class FlypeMachine : FlagMachine<Type>
 		base.AddFlag(typeof(t), enterAction, exitAction, updateAction);
 	}
 
-	public void AddFlag<t>(t type, Action<Type> enterAction = default, Action<Type> exitAction = default,
+	public void AddFlag<t>(t instance, Action<Type> enterAction = default, Action<Type> exitAction = default,
 		Action updateAction = default)
 	{
-		base.AddFlag(type.GetType(), enterAction, exitAction, updateAction);
+		base.AddFlag(TypeUtility.GetTypeId(instance), enterAction, exitAction, updateAction);
 	}
 
 #endregion
@@ -127,9 +122,9 @@ public class FlypeMachine : FlagMachine<Type>
 		base.RemoveFlag(typeof(t));
 	}
 
-	public void RemoveFlag<t>(t type)
+	public void RemoveFlag<t>(t instance)
 	{
-		base.RemoveFlag(type.GetType());
+		base.RemoveFlag(TypeUtility.GetTypeId(instance));
 	}
 
 #endregion

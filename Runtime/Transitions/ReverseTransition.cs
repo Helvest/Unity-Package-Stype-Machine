@@ -38,7 +38,7 @@ public class ReverseTransition<TStateId> : TransitionBase<TStateId>
 
 #endregion
 
-#region TransitionMaethods
+#region TransitionMethods
 
 	public override void OnEnter()
 	{

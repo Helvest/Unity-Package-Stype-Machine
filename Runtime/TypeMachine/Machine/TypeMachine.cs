@@ -2,6 +2,10 @@
 
 namespace HFSM
 {
+/// <summary>
+/// A StateMachine whose states are identified by types. Methods taking an instance use its type,
+/// and also accept a Type directly.
+/// </summary>
 [Serializable]
 public class TypeMachine<TOwnId, TEvent> : StateMachine<TOwnId, Type, TEvent>
 {
@@ -22,7 +26,7 @@ public class TypeMachine<TOwnId, TEvent> : StateMachine<TOwnId, Type, TEvent>
 
 	public bool IsState<t>(t instance)
 	{
-		return base.IsState(instance.GetType());
+		return base.IsState(TypeUtility.GetTypeId(instance));
 	}
 
 #endregion
@@ -36,7 +40,7 @@ public class TypeMachine<TOwnId, TEvent> : StateMachine<TOwnId, Type, TEvent>
 
 	public void SetState<t>(t instance, bool forceInstantly = false)
 	{
-		RequestStateChange(instance.GetType(), forceInstantly);
+		RequestStateChange(TypeUtility.GetTypeId(instance), forceInstantly);
 	}
 
 #endregion
@@ -50,7 +54,7 @@ public class TypeMachine<TOwnId, TEvent> : StateMachine<TOwnId, Type, TEvent>
 
 	public void AddState<t>(t instance, StateBase<Type> state)
 	{
-		base.AddState(instance.GetType(), state);
+		base.AddState(TypeUtility.GetTypeId(instance), state);
 	}
 
 #endregion
@@ -64,7 +68,7 @@ public class TypeMachine<TOwnId, TEvent> : StateMachine<TOwnId, Type, TEvent>
 
 	public void RemoveState<t>(t instance)
 	{
-		base.RemoveState(instance.GetType());
+		base.RemoveState(TypeUtility.GetTypeId(instance));
 	}
 
 #endregion

@@ -9,12 +9,16 @@ public class MonoTypeMachine : TypeMachineController<MonoBehaviour>
 {
 #region Fields
 
-	[Header("MonoTypeMachine")] [SerializeField]
+	[Header("MonoTypeMachine")]
+	[SerializeField, Tooltip("Scene objects activated when their state is entered, and deactivated when it is exited. One per component type.")]
 	protected List<MonoBehaviour> states;
 
-	[Header("Prefabs")] [SerializeField] private Transform _transformParentForPrefabs;
+	[Header("Prefabs")]
+	[SerializeField, Tooltip("Parent of the instantiated prefabs. If empty, they are created at the root of the scene.")]
+	private Transform _transformParentForPrefabs;
 
-	[SerializeField] protected List<MonoBehaviour> statesPrefab;
+	[SerializeField, Tooltip("Prefabs instantiated when their state is entered, and destroyed when it is exited. One per component type.")]
+	protected List<MonoBehaviour> statesPrefab;
 
 #endregion
 
@@ -38,39 +42,25 @@ public class MonoTypeMachine : TypeMachineController<MonoBehaviour>
 			}
 		}
 
-		foreach (var stateId in statesPrefab)
+		foreach (var prefab in statesPrefab)
 		{
-			if (stateId == null)
+			if (prefab == null)
 			{
 				continue;
 			}
 
-			var prefab = stateId;
 			MonoBehaviour instance = null;
 
-			TypeMachine.AddState(stateId,
-				onEnter: _ =>
+			TypeMachine.AddState(prefab,
+				onEnter: _ => instance = Instantiate(prefab, _transformParentForPrefabs),
+				onExit: _ =>
 				{
 					if (instance != null)
 					{
-						instance.gameObject.SetActive(true);
+						Destroy(instance.gameObject);
 					}
-					else if (prefab != null)
-					{
-						instance = Instantiate(prefab, _transformParentForPrefabs);
-					}
-				},
-				onExit: _ =>
-				{
-					if (instance == null)
-					{
-						return;
-					}
-
-					Destroy(instance.gameObject);
 				}
 			);
-			;
 		}
 	}
 

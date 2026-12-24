@@ -7,7 +7,7 @@ namespace HFSM
 /// every sub state would have to provide all generic type parameters of the fsm.
 /// => An abstraction layer
 /// </summary>
-/// <typeparam name="TStateId">They type of the names / ids of the sub states</typeparam>
+/// <typeparam name="TStateId">The type of the names / ids of the sub states</typeparam>
 public interface IStateMachine<TStateId>
 {
 	/// <summary>

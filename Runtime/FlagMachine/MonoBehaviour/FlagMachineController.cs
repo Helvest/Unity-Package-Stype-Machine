@@ -7,16 +7,20 @@ public abstract class FlagMachineController<T> : MonoBehaviour, IHoldFlagMachine
 {
 #region Fields
 
-	[Header("StateMachineController")] [SerializeField]
-	protected bool apceptFlagNotIncluded;
+	[Header("FlagMachineController")]
+	[SerializeField, Tooltip("Accept flags that were never added to the machine. Otherwise they are refused with a warning.")]
+	protected bool acceptFlagsNotIncluded;
 
-	[SerializeField] protected bool canReenterSameFlag;
+	[SerializeField, Tooltip("Setting a flag that is already active calls its enter action again.")]
+	protected bool canReenterSameFlag;
 
-	[SerializeField] protected List<T> startFlags;
+	[SerializeField, Tooltip("Flags set according to the start mode.")]
+	protected List<T> startFlags;
+
+	[SerializeField, Tooltip("When the start flags are set. Awake: once, other objects may not be initialized yet. OnEnable: each time the component is enabled. Start: once.")]
+	protected StartMode startMode = StartMode.Start;
 
 	public FlagMachine<T> FlagMachine { get; private set; }
-
-	protected bool hasStarted;
 
 #endregion
 
@@ -26,34 +30,39 @@ public abstract class FlagMachineController<T> : MonoBehaviour, IHoldFlagMachine
 	{
 		CreateFlagMachine();
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 		FlagMachine.useDebug = useDebug;
 #endif
+
+		if (startMode == StartMode.Awake)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void Start()
 	{
-		hasStarted = true;
-		ToStartState();
+		if (startMode == StartMode.Start)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void CreateFlagMachine()
 	{
-		FlagMachine = new(apceptFlagNotIncluded, canReenterSameFlag);
+		FlagMachine = new(acceptFlagsNotIncluded, canReenterSameFlag);
 	}
 
 	protected virtual void OnEnable()
 	{
-		ToStartState();
+		if (startMode == StartMode.OnEnable)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void ToStartState()
 	{
-		if (!hasStarted)
-		{
-			return;
-		}
-
 		this.SetFlags(startFlags);
 	}
 
@@ -61,8 +70,10 @@ public abstract class FlagMachineController<T> : MonoBehaviour, IHoldFlagMachine
 
 #region Debug
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-	[Header("Debug")] [SerializeField] protected bool useDebug;
+#if UNITY_EDITOR || DEBUG
+	[Header("Debug")]
+	[SerializeField, Tooltip("Logs what the machine does. Only in the Editor and debug builds.")]
+	protected bool useDebug;
 
 #endif
 

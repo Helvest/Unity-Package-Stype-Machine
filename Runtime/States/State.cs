@@ -25,10 +25,8 @@ public class State<TStateId, TEvent> : ActionState<TStateId, TEvent>
 	/// <param name="onEnter">A function that is called when the state machine enters this state</param>
 	/// <param name="onLogic">A function that is called by the logic function of the state machine if this state is active</param>
 	/// <param name="onExit">A function that is called when the state machine exits this state</param>
-	/// <param name="canExit">(Only if needsExitTime is true):
-	/// 	Called when a state transition from this state to another state should happen.
-	/// 	If it can exit, it should call fsm.StateCanExit()
-	/// 	and if it can not exit right now, later in OnLogic() it should call fsm.StateCanExit()</param>
+	/// <param name="canExit">Called when a state change is requested, unless it is forced.
+	/// 	Returns true if the state can exit now. If null, the <c>canExit</c> field is used.</param>
 	public State(
 		Action<State<TStateId, TEvent>> onEnter = null,
 		Action<State<TStateId, TEvent>> onLogic = null,
@@ -57,7 +55,7 @@ public class State<TStateId, TEvent> : ActionState<TStateId, TEvent>
 
 	public override bool OnExitRequest()
 	{
-		return canExit || (onExitRequest != null && onExitRequest(this));
+		return onExitRequest != null ? onExitRequest(this) : canExit;
 	}
 
 	public override void OnExit()

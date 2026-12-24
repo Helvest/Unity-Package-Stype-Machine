@@ -8,12 +8,20 @@ public abstract class TypeMachineController<T> : MonoBehaviour, IHoldTypeMachine
 {
 #region Fields
 
-	[Header("TypeMachineController")] [SerializeField]
+	[Header("TypeMachineController")]
+	[SerializeField, Tooltip("Accept states that were never added to the machine. The start state is always accepted.")]
+	protected bool acceptValuesNotIncluded = true;
+
+	[SerializeField, Tooltip("Changing to the active state exits it, then enters it again.")]
+	protected bool canReenterSameState = true;
+
+	[SerializeField, Tooltip("Its type is the state entered according to the start mode. Required.")]
 	protected T startState;
 
-	public TypeMachine TypeMachine { get; private set; }
+	[SerializeField, Tooltip("When the start state is entered. Awake: once, other objects may not be initialized yet. OnEnable: each time the component is enabled. Start: once.")]
+	protected StartMode startMode = StartMode.Start;
 
-	protected bool hasStarted;
+	public TypeMachine TypeMachine { get; private set; }
 
 #endregion
 
@@ -33,34 +41,43 @@ public abstract class TypeMachineController<T> : MonoBehaviour, IHoldTypeMachine
 	protected virtual void Awake()
 	{
 		CreateTypeMachine();
+
+		if (startMode == StartMode.Awake)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void Start()
 	{
-		hasStarted = true;
-		ToStartState();
+		if (startMode == StartMode.Start)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void CreateTypeMachine()
 	{
-		TypeMachine = new(startState.GetType());
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+		TypeMachine = new(startState.GetType())
+		{
+			acceptStatesNotIncluded = acceptValuesNotIncluded,
+			canReenterSameState = canReenterSameState
+		};
+#if UNITY_EDITOR || DEBUG
 		TypeMachine.useDebug = useDebug;
 #endif
 	}
 
 	protected virtual void OnEnable()
 	{
-		ToStartState();
+		if (startMode == StartMode.OnEnable)
+		{
+			ToStartState();
+		}
 	}
 
 	protected virtual void ToStartState()
 	{
-		if (!hasStarted)
-		{
-			return;
-		}
-
 		TypeMachine.OnEnter();
 	}
 
@@ -68,9 +85,11 @@ public abstract class TypeMachineController<T> : MonoBehaviour, IHoldTypeMachine
 
 #region Debug
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 
-	[Header("Debug")] [SerializeField] protected bool useDebug;
+	[Header("Debug")]
+	[SerializeField, Tooltip("Logs what the machine does. Only in the Editor and debug builds.")]
+	protected bool useDebug;
 
 #endif
 

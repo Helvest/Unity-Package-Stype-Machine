@@ -34,9 +34,8 @@ public class CoState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 	/// 	It is run again once it has completed.
 	/// 	It is terminated when the state exits.</param>
 	/// <param name="onExit">A function that is called when the state machine exits this state</param>
-	/// <param name="canExit">Called when a state transition from this state to another state should happen.
-	/// 	If it can exit, it should call fsm.StateCanExit()
-	/// 	and if it can not exit right now, later in OnLogic() it should call fsm.StateCanExit().</param>
+	/// <param name="canExit">Called when a state change is requested, unless it is forced.
+	/// 	Returns true if the state can exit now. If null, the <c>canExit</c> field is used.</param>
 	public CoState(
 		MonoBehaviour mono,
 		Action<CoState<TStateId, TEvent>> onEnter = null,
@@ -104,7 +103,7 @@ public class CoState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 
 	public override bool OnExitRequest()
 	{
-		return canExit || (_canExit != null && _canExit(this));
+		return _canExit != null ? _canExit(this) : canExit;
 	}
 
 #endregion

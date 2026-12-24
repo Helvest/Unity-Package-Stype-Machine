@@ -11,13 +11,12 @@ public static class StateMachineShortcuts
 		- They do this by creating a new State / Transition instance in the background
 		and then setting the desired fields.
 		- They can also optimise certain cases for you by choosing the best type,
-		such as a StateBase for an empty state instead of a State instance.
+		such as a TransitionBase for a transition without condition.
 	*/
 
 	/// <summary>
 	/// Shortcut method for adding a regular state.
 	/// It creates a new State() instance under the hood. => See State for more information.
-	/// For empty states with no logic it creates a new StateBase for optimal performance.
 	/// </summary>
 	public static State<TStateId, TEvent> AddState<TOwnId, TStateId, TEvent>(
 		this StateMachine<TOwnId, TStateId, TEvent> fsm,
@@ -27,13 +26,6 @@ public static class StateMachineShortcuts
 		Action<State<TStateId, TEvent>> onExit = null,
 		Func<State<TStateId, TEvent>, bool> canExit = null)
 	{
-		// Optimise for empty states
-		/*if (onEnter == null && onLogic == null && onExit == null && canExit == null)
-		{
-			fsm.AddState(name, new StateBase<TStateId>());
-			return;
-		}*/
-
 		var state = new State<TStateId, TEvent>(onEnter, onLogic, onExit, canExit);
 
 		fsm.AddState(name, state);

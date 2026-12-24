@@ -43,12 +43,12 @@ public static class FlypeMachineControllerExtension
 		hold.FlypeMachine.UnsetFlag<t>();
 	}
 
-	public static void UnsetFlags<t>(this IHoldFlypeMachine hold, params t[] instances)
+	public static void UnsetFlags(this IHoldFlypeMachine hold, params object[] instances)
 	{
 		hold.FlypeMachine.UnsetFlags(instances);
 	}
 
-	public static void UnsetFlags<t>(this IHoldFlypeMachine hold, IEnumerable<t> instances)
+	public static void UnsetFlags(this IHoldFlypeMachine hold, IEnumerable<object> instances)
 	{
 		hold.FlypeMachine.UnsetFlags(instances);
 	}
@@ -57,12 +57,12 @@ public static class FlypeMachineControllerExtension
 
 #region Replace Flags
 
-	public static void ReplaceFlags<t>(this IHoldFlypeMachine hold, params t[] instances)
+	public static void ReplaceFlags(this IHoldFlypeMachine hold, params object[] instances)
 	{
 		hold.FlypeMachine.ReplaceFlags(instances);
 	}
 
-	public static void ReplaceFlags<t>(this IHoldFlypeMachine hold, IEnumerable<t> instances)
+	public static void ReplaceFlags(this IHoldFlypeMachine hold, IEnumerable<object> instances)
 	{
 		hold.FlypeMachine.ReplaceFlags(instances);
 	}

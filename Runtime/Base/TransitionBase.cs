@@ -7,8 +7,9 @@ public class TransitionBase<TStateId>
 {
 #region Fields
 
-	public TStateId from;
-	public TStateId to;
+	// Readonly: the state machine resolves the target state when the transition is added
+	public readonly TStateId from;
+	public readonly TStateId to;
 
 	public bool forceInstantly;
 
@@ -21,7 +22,7 @@ public class TransitionBase<TStateId>
 	/// </summary>
 	/// <param name="from">The name / identifier of the active state</param>
 	/// <param name="to">The name / identifier of the next state</param>
-	/// <param name="forceInstantly">Ignores the needsExitTime of the active state if forceInstantly is true
+	/// <param name="forceInstantly">If true, does not ask the active state if it can exit
 	/// 	=> Forces an instant transition</param>
 	public TransitionBase(TStateId from, TStateId to, bool forceInstantly = false)
 	{
@@ -45,7 +46,7 @@ public class TransitionBase<TStateId>
 	public virtual void OnEnter() {}
 
 	/// <summary>
-	/// Called to determin whether the state machine should transition to the <c>to</c> state
+	/// Called to determine whether the state machine should transition to the <c>to</c> state
 	/// </summary>
 	/// <returns>True if the state machine should change states / transition</returns>
 	public virtual bool ShouldTransition() => true;

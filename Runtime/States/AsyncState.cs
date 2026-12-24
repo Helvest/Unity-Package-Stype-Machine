@@ -30,9 +30,8 @@ public class AsyncState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 	/// <param name="onEnter">An asynchronous function that is called when the state machine enters this state</param>
 	/// <param name="onLogicAsync">An asynchronous loop that is run while this state is active</param>
 	/// <param name="onExit">An asynchronous function that is called when the state machine exits this state</param>
-	/// <param name="canExit">A function that determines if the state is allowed to instantly
-	/// exit on a transition (false), or if the state machine should wait until the state is ready for a
-	/// state change (true)</param>
+	/// <param name="canExit">Called when a state change is requested, unless it is forced.
+	/// 	Returns true if the state can exit now. If null, the <c>canExit</c> field is used.</param>
 	public AsyncState(
 		Action<AsyncState<TStateId, TEvent>> onEnter = null,
 		Func<AsyncState<TStateId, TEvent>, Task> onLogicAsync = null,
@@ -57,11 +56,19 @@ public class AsyncState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 
 	public override void OnLogic()
 	{
-		if (_cancellationTokenSource == null || !IsLoopRunning)
+		if (_onLogicAsync == null || (_task != null && !_task.IsCompleted))
 		{
-			_cancellationTokenSource = new();
-			_task = LoopAsync(_cancellationTokenSource.Token);
+			return;
 		}
+
+		if (_task != null && _task.IsFaulted)
+		{
+			Debug.LogException(_task.Exception);
+		}
+
+		StopLoopAsync();
+		_cancellationTokenSource = new();
+		_task = LoopAsync(_cancellationTokenSource.Token);
 	}
 
 	public override void OnExit()
@@ -72,7 +79,7 @@ public class AsyncState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 
 	public override bool OnExitRequest()
 	{
-		return canExit || (_canExit != null && _canExit(this));
+		return _canExit != null ? _canExit(this) : canExit;
 	}
 
 #endregion
@@ -83,16 +90,21 @@ public class AsyncState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 	{
 		while (!cancellationToken.IsCancellationRequested)
 		{
-			if (_onLogicAsync != null)
+			var task = _onLogicAsync(this);
+			bool hasRunSynchronously = task.IsCompleted;
+			await task;
+
+			// Without this wait, a task that never yields would freeze Unity
+			if (hasRunSynchronously)
 			{
-				await _onLogicAsync(this);
+				await Awaitable.NextFrameAsync(cancellationToken);
 			}
 		}
 	}
 
 	protected virtual void StopLoopAsync()
 	{
-		if (_cancellationTokenSource != null && IsLoopRunning)
+		if (_cancellationTokenSource != null)
 		{
 			_cancellationTokenSource.Cancel();
 			_cancellationTokenSource.Dispose();
@@ -101,15 +113,12 @@ public class AsyncState<TStateId, TEvent> : ActionState<TStateId, TEvent>
 		}
 	}
 
-	private bool IsLoopRunning => _task != null && !_task.IsCompleted && !_task.IsCanceled && !_task.IsFaulted;
-
 #endregion
 }
 
 public class AsyncState<TStateId> : AsyncState<TStateId, string>
 {
 	public AsyncState(
-		MonoBehaviour mono,
 		Action<AsyncState<TStateId, string>> onEnter = null,
 		Func<AsyncState<TStateId, string>, Task> onLogic = null,
 		Action<AsyncState<TStateId, string>> onExit = null,
@@ -120,7 +129,6 @@ public class AsyncState<TStateId> : AsyncState<TStateId, string>
 public class AsyncState : AsyncState<string, string>
 {
 	public AsyncState(
-		MonoBehaviour mono,
 		Action<AsyncState<string, string>> onEnter = null,
 		Func<AsyncState<string, string>, Task> onLogic = null,
 		Action<AsyncState<string, string>> onExit = null,

@@ -3,11 +3,15 @@ namespace HFSM
 /// <summary>
 /// The base class of all states
 /// </summary>
-public class StateBase<TStateId>
+public class StateBase<TStateId> : ILogic
 {
 #region Fields
 
+	/// <summary>
+	/// If false, state changes stay pending until the state can exit, unless they are forced
+	/// </summary>
 	public bool canExit = true;
+
 	public TStateId name;
 
 #endregion
@@ -18,7 +22,6 @@ public class StateBase<TStateId>
 	/// Initialises a new instance of the BaseState class
 	/// </summary>
 	public StateBase() {}
-
 
 	/// <summary>
 	/// Called to initialise the state, after values like name, mono and fsm have been set
@@ -45,12 +48,11 @@ public class StateBase<TStateId>
 	public virtual void OnExit() {}
 
 	/// <summary>
-	/// (Only if needsExitTime is true):
-	/// 	Called when a state transition from this state to another state should happen.
-	/// 	If it can exit, it should call fsm.StateCanExit()
-	/// 	and if it can not exit right now, it should call fsm.StateCanExit() later in OnLogic().
+	/// Called when a state change is requested, unless it is forced. If it returns false, the change
+	/// stays pending until <c>StateCanExit</c> is called on the state machine.
 	/// </summary>
-	public virtual bool OnExitRequest() => !canExit;
+	/// <returns>True if the state can exit now</returns>
+	public virtual bool OnExitRequest() => canExit;
 
 #endregion
 }

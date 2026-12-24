@@ -7,12 +7,16 @@ public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 {
 #region Fields
 
-	[Header("MonoFlypeMachine")] [SerializeField]
+	[Header("MonoFlypeMachine")]
+	[SerializeField, Tooltip("Scene objects activated when their flag is set, and deactivated when it is unset. One per component type.")]
 	protected List<MonoBehaviour> flags;
 
-	[Header("Prefabs")] [SerializeField] private Transform _transformParentForPrefabs;
+	[Header("Prefabs")]
+	[SerializeField, Tooltip("Parent of the instantiated prefabs. If empty, they are created at the root of the scene.")]
+	private Transform _transformParentForPrefabs;
 
-	[SerializeField] protected List<MonoBehaviour> flagPrefab;
+	[SerializeField, Tooltip("Prefabs instantiated when their flag is set, and destroyed when it is unset. One per component type.")]
+	protected List<MonoBehaviour> flagPrefab;
 
 #endregion
 
@@ -50,33 +54,35 @@ public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 			}
 		}
 
-		foreach (var flag in flagPrefab)
+		foreach (var prefab in flagPrefab)
 		{
-			if (flag == null)
+			if (prefab == null)
 			{
 				continue;
 			}
 
-			var prefab = flag;
 			MonoBehaviour instance = null;
 
-			FlypeMachine.AddFlag(flag,
-				enterAction: P =>
+			FlypeMachine.AddFlag(prefab,
+				enterAction: _ =>
 				{
 					if (instance != null)
 					{
 						instance.gameObject.SetActive(true);
 					}
-					else if (prefab != null)
+					else
 					{
 						instance = Instantiate(prefab, _transformParentForPrefabs);
 					}
 				},
-				exitAction: P =>
+				exitAction: _ =>
 				{
 					if (instance != null)
 					{
 						Destroy(instance.gameObject);
+
+						// Destroy is deferred: do not reuse this instance if the flag is set again this frame
+						instance = null;
 					}
 				}
 			);
@@ -87,11 +93,17 @@ public class MonoFlypeMachine : FlypeMachineController<MonoBehaviour>
 
 #region DebugLog
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 
-	[Header("Debug")] [SerializeField] private bool _autoSetActiveFlags;
-	[SerializeField] private bool _startFlagActiveValueToSet = true;
-	[SerializeField] private bool _flagActiveValueToSet;
+	[Header("Debug")]
+	[SerializeField, Tooltip("Tick to apply the two values below to the scene objects once. It unticks itself.")]
+	private bool _autoSetActiveFlags;
+
+	[SerializeField, Tooltip("Active value given to the objects that are start flags.")]
+	private bool _startFlagActiveValueToSet = true;
+
+	[SerializeField, Tooltip("Active value given to the other objects.")]
+	private bool _flagActiveValueToSet;
 
 	protected virtual void OnValidate()
 	{

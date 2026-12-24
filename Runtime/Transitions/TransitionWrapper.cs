@@ -43,6 +43,11 @@ public class TransitionWrapper<TStateId>
 			_afterShouldTransition = afterShouldTransition;
 		}
 
+		public override void Init()
+		{
+			_transition.Init();
+		}
+
 #endregion
 
 #region TransitionMethods
